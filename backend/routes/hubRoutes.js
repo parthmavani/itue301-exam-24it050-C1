@@ -1,14 +1,25 @@
 const express = require('express');
+const NodeCache = require('node-cache');
 const Hub = require('../models/Hub');
 const authGuard = require('../middleware/authGuard');
 const authorize = require('../middleware/authorize');
 
 const router = express.Router();
+const cache = new NodeCache({ stdTTL: 60 });
+const HUBS_CACHE_KEY = 'hubs:all';
 
 // GET /api/v1/hubs
 router.get('/', async (req, res, next) => {
   try {
+    const cachedHubs = cache.get(HUBS_CACHE_KEY);
+    if (cachedHubs) {
+      res.set('X-Cache', 'HIT');
+      return res.status(200).json({ success: true, hubs: cachedHubs });
+    }
+
     const hubs = await Hub.find().sort({ name: 1 });
+    cache.set(HUBS_CACHE_KEY, hubs);
+    res.set('X-Cache', 'MISS');
     res.status(200).json({ success: true, hubs });
   } catch (err) {
     next(err);
@@ -25,6 +36,7 @@ router.patch('/:id', authGuard, authorize('agent'), async (req, res, next) => {
 
     hub.isOperational = !hub.isOperational;
     await hub.save();
+    cache.del(HUBS_CACHE_KEY);
 
     res.status(200).json({ success: true, hub });
   } catch (err) {
